@@ -61,19 +61,19 @@ def get_course_prereqs(course):
     prereq_str = all_courses[course].get("prerequisites", "None")
     if prereq_str in ("None", "''Permission of instructor''"):
         return []
-    prereq_str = re.sub("(\(.*\))/''permission of instructor''", lambda x: x.group(1)[1:-1], prereq_str)
-    prereq_str = re.sub("/''permission of instructor''", "", prereq_str)
+    prereq_str = re.sub(r"(\(.*\))/''permission of instructor''", lambda x: x.group(1)[1:-1], prereq_str)
+    prereq_str = re.sub(r"/''permission of instructor''", "", prereq_str)
     GIR_courses = {"GIR:CAL1": "18.01", "GIR:CAL2": "(18.02, 18.022)", "GIR:PHY1": "(8.01, 8.01L, 8.012)",
                    "GIR:PHY2": "(8.02, 8.022)", "GIR:BIOL": "(7.012, 7.013, 7.014, 7.015, 7.016)",
                    "GIR:CHEM": "(3.091, 5.111, 5.112)"}
     for GIR in GIR_courses:
         prereq_str = prereq_str.replace(GIR, GIR_courses[GIR])
-    prereq_str = re.sub("''Coreq: ([\w\.]*)''", lambda x: x.group(1), prereq_str)
+    prereq_str = re.sub(r"''Coreq: ([\w\.]*)''", lambda x: x.group(1), prereq_str)
     prereq_str = re.sub(" ", "", prereq_str)
     prereq_str = re.sub("/", ",", prereq_str)
     prereq_str = re.sub(",", ",,", prereq_str)
     prereq_str = "[" + prereq_str + "]"
-    prereq_str = re.sub("([\[\]\(\),])([\w\.]+)([\[\]\(\),])",
+    prereq_str = re.sub(r"([\[\]\(\),])([\w\.]+)([\[\]\(\),])",
                         lambda x: x.group(1) + "'" + x.group(2) + "'" + x.group(3), prereq_str)
     prereq_str = re.sub(",,", ",", prereq_str)
     return ast.literal_eval(prereq_str)
@@ -87,16 +87,19 @@ def find_offerings(course, start_semester, end_semester):
     course_info = all_courses[course]
     if not course_info["offered_fall"]:
         semesters = [semester for semester in semesters if semester % 2 == 0]
-        season = 1
+        seasons = [2]
     elif not course_info["offered_spring"]:
         semesters = [semester for semester in semesters if semester % 2 == 1]
-        season = 2
-    if "not-offered-year" in course_info:
-        excluded_semester = 2 * (course_info["not-offered-year"].split()[0] - 2000) + season
-        for i in range(excluded_semester, end_semester + 1, 2):
-            if i in semesters:
-                semesters.remove(i)
-
+        seasons = [1]
+    else:
+        seasons = [1, 2]
+    if "not_offered_year" in course_info:
+        not_offered_start = 2 * (int(course_info["not_offered_year"].split("-")[0]) - 2000)
+        for season in seasons:
+            excluded_semester = not_offered_start + season
+            for i in range(excluded_semester, end_semester + 1, 4):
+                if i in semesters:
+                    semesters.remove(i)
     return semesters
 
 
@@ -111,8 +114,8 @@ def find_next_offering(course, start_semester):
     else:
         course_season = 2
     offered_semester = start_semester + (current_season != course_season)
-    if "not-offered-year" in course_info:
-        excluded_semester = 2 * (course_info["not-offered-year"].split()[0] - 2000) + course_season
+    if "not_offered_year" in course_info:
+        excluded_semester = 2 * (int(course_info["not_offered_year"].split("-")[0]) - 2000) + course_season
         if offered_semester == excluded_semester:
             offered_semester += 2
     return offered_semester
@@ -220,21 +223,8 @@ def find_schedule(major, start_semester, end_semester = None, past_schedule = No
     # temporarily assume four classes a semester, later can "binary search" or sth
     curr_semester = start_semester
 
-    no_prereqs = levels[0]
-    for course in levels[0]:
-        prereqs = get_course_prereqs(course)
-        for prereq in prereqs:
-            if prereq in no_prereqs:
-                no_prereqs.remove(prereq)
-
-    for course in levels[1]:
-        prereqs = get_course_prereqs(course)
-        for prereq in prereqs:
-            if prereq in no_prereqs:
-                no_prereqs.remove(prereq)
-
-    for course in no_prereqs:
-        levels[0].remove(course)
+    no_prereqs = [course for course in levels[0] if not prereqs[course]]
+    levels[0] = [course for course in levels[0] if prereqs[course]]
 
     print(no_prereqs)
     print(levels)
@@ -251,7 +241,8 @@ def find_schedule(major, start_semester, end_semester = None, past_schedule = No
                 if (curr_semester > end_semester): 
                     return -1
             next_offering = find_next_offering(course, curr_semester)
-            # print("here", ans[next_offering])
+            if next_offering > end_semester:
+                return -1
             ans[next_offering].append(course)
             # print(ans[next_offering])
         while len(no_prereqs) > 0 and len(ans[curr_semester]) < 4:
